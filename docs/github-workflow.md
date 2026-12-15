@@ -100,10 +100,10 @@ line (usually the PR title plus `(#123)`). Delete the branch after merging.
 
 Maintainers cut releases periodically:
 
-1. Bump the version in `package.json` (semver, e.g. `0.2.0`).
-2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
+1. Bump the version in `package.json` (semver, e.g. `1.0.5`).
+2. Tag and push: `git tag v1.0.5 && git push origin v1.0.5`.
 3. Publish a GitHub Release with notes (features, fixes, breaking changes).
-4. Publish the Docker image tagged `ghcr.io/stary/toasty:0.2.0` and `:latest`.
+4. Publish the Docker image tagged `ghcr.io/stary/toasty:1.0.5` and `:latest`.
 
 ## Keep your fork in sync
 
