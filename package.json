@@ -1,6 +1,6 @@
 {
   "name": "toasty",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "description": "Toasty — zero-knowledge, self-hostable password manager (toasty.stary.lol)",
   "license": "MIT",

@@ -271,8 +271,28 @@ function writeReply(res: ServerResponse, reply: Reply, method: string): void {
   const payload = JSON.stringify(reply.body);
   res.setHeader("Content-Type", "application/json; charset=utf-8");
   res.setHeader("Content-Length", String(Buffer.byteLength(payload)));
+  res.setHeader("Cache-Control", "no-store");
   res.writeHead(reply.status);
   res.end(payload);
+}
+
+function applySecurityHeaders(req: IncomingMessage, res: ServerResponse): void {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  res.setHeader(
+    "Content-Security-Policy",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+  );
+  const forwardedProto = req.headers["x-forwarded-proto"];
+  const secure = Array.isArray(forwardedProto)
+    ? forwardedProto[0]
+    : forwardedProto?.split(",")[0]?.trim();
+  if (secure === "https") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
 }
 
 function applyCors(
@@ -347,6 +367,7 @@ export function createRouter(options: RouterOptions): Router {
       const pathname = url.pathname;
       let status = 500;
       try {
+        applySecurityHeaders(req, res);
         applyCors(req, res, options.corsOrigins);
         if (method === "OPTIONS" && req.headers.origin !== undefined) {
           res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, DELETE, OPTIONS");

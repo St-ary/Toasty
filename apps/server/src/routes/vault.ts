@@ -14,11 +14,14 @@ const MAX_BATCH_ITEMS = 500;
 const MAX_ITEMS_PER_USER = 10000;
 const LIST_LIMIT = 1000;
 
+type EncryptionVersion = 1 | 2;
+
 interface ItemRow {
   id: string;
   type: string;
   ciphertext: string;
   iv: string;
+  encryption_version: number;
   deleted: boolean;
   updated_at: Date;
 }
@@ -28,6 +31,7 @@ interface ItemInput {
   type: string;
   ciphertext: string;
   iv: string;
+  encryptionVersion: EncryptionVersion;
   deleted: boolean;
 }
 
@@ -36,20 +40,22 @@ interface ClientItem {
   type: string;
   ciphertext: string;
   iv: string;
+  encryptionVersion: EncryptionVersion;
   deleted: boolean;
   updatedAt: string;
 }
 
 const UPSERT_ITEM_SQL = `
-  insert into vault_items (id, user_id, type, ciphertext, iv, deleted)
-  values ($1, $2, $3, $4, $5, $6)
+  insert into vault_items (id, user_id, type, ciphertext, iv, encryption_version, deleted)
+  values ($1, $2, $3, $4, $5, $6, $7)
   on conflict (user_id, id) do update
     set type = excluded.type,
         ciphertext = excluded.ciphertext,
         iv = excluded.iv,
+        encryption_version = excluded.encryption_version,
         deleted = excluded.deleted,
         updated_at = now()
-  returning id, type, ciphertext, iv, deleted, updated_at`;
+  returning id, type, ciphertext, iv, encryption_version, deleted, updated_at`;
 
 function asObject(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -108,11 +114,22 @@ function validateItemFields(
   decodeBase64Url(ciphertext, "ciphertext", MAX_CIPHERTEXT_BYTES);
   const iv = requireString(body.iv, "iv");
   decodeBase64Url(iv, "iv", MAX_IV_BYTES);
+  const rawVersion = body.encryptionVersion ?? 1;
+  if (rawVersion !== 1 && rawVersion !== 2) {
+    throw new HttpError(400, "invalid_request", "encryptionVersion must be 1 or 2");
+  }
   const deleted = body.deleted ?? false;
   if (typeof deleted !== "boolean") {
     throw new HttpError(400, "invalid_request", "deleted must be a boolean");
   }
-  return { id, type, ciphertext, iv, deleted };
+  return {
+    id,
+    type,
+    ciphertext,
+    iv,
+    encryptionVersion: rawVersion,
+    deleted,
+  };
 }
 
 function toClientItem(row: ItemRow): ClientItem {
@@ -121,6 +138,7 @@ function toClientItem(row: ItemRow): ClientItem {
     type: row.type,
     ciphertext: row.ciphertext,
     iv: row.iv,
+    encryptionVersion: row.encryption_version === 2 ? 2 : 1,
     deleted: row.deleted,
     updatedAt: row.updated_at.toISOString(),
   };
@@ -144,7 +162,7 @@ async function handleListItems(ctx: RequestContext): Promise<Reply> {
       throw new HttpError(400, "invalid_request", "since must be an ISO-8601 timestamp");
     }
     const rows = await query<ItemRow>(
-      `select id, type, ciphertext, iv, deleted, updated_at
+      `select id, type, ciphertext, iv, encryption_version, deleted, updated_at
        from vault_items
        where user_id = $1 and updated_at > $2
        order by updated_at asc
@@ -157,7 +175,7 @@ async function handleListItems(ctx: RequestContext): Promise<Reply> {
     });
   }
   const rows = await query<ItemRow>(
-    `select id, type, ciphertext, iv, deleted, updated_at
+    `select id, type, ciphertext, iv, encryption_version, deleted, updated_at
      from vault_items
      where user_id = $1
      order by updated_at asc
@@ -198,6 +216,7 @@ async function handleUpsertItem(ctx: RequestContext): Promise<Reply> {
       item.type,
       item.ciphertext,
       item.iv,
+      item.encryptionVersion,
       item.deleted,
     ]);
     return upserted.rows[0];
@@ -249,6 +268,7 @@ async function handleBatchUpsert(ctx: RequestContext): Promise<Reply> {
         item.type,
         item.ciphertext,
         item.iv,
+        item.encryptionVersion,
         item.deleted,
       ]);
       results.push(upserted.rows[0]);

@@ -61,7 +61,7 @@ async function decoyKdf(email: string): Promise<{ salt: string; iterations: numb
     .update(email)
     .digest("base64url")
     .slice(0, 22);
-  return { salt, iterations: 600000 };
+  return { salt, iterations: 1_000_000 };
 }
 
 const LOGIN_THROTTLE = new FailureThrottle(5, 60_000, 900_000);
@@ -441,6 +441,13 @@ async function handleKeyUpdate(ctx: RequestContext): Promise<Reply> {
     `update users set ${assignments.join(", ")}, updated_at = now() where id = $${params.length}`,
     params,
   );
+  if (authKey !== null) {
+    // Changing the master password invalidates every other signed-in device.
+    await query("delete from sessions where user_id = $1 and id <> $2", [
+      auth.userId,
+      auth.sessionId,
+    ]);
+  }
   return noContent();
 }
 

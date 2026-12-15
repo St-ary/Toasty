@@ -1,8 +1,9 @@
-export const KDF_ITERATIONS = 600_000;
+export const KDF_ITERATIONS = 1_000_000;
 export const KDF_SALT_BYTES = 16;
 export const VAULT_KEY_BYTES = 32;
 const GCM_IV_BYTES = 12;
 const SECRET_PREFIX = "v1";
+const ITEM_ENCRYPTION_VERSION = 2 as const;
 
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
@@ -357,37 +358,109 @@ export type ItemPayload =
   | PasskeyItem
   | FolderItem;
 
+export type ItemEncryptionVersion = 1 | 2;
+
 export interface ItemRecord {
   id: string;
   type: string;
   ciphertext: string;
   iv: string;
+  encryptionVersion?: ItemEncryptionVersion;
   updatedAt: string;
   deleted: boolean;
+}
+
+export interface ItemEncryptOptions {
+  type?: string;
+  version?: ItemEncryptionVersion;
+}
+
+export interface EncryptedItem {
+  ciphertext: string;
+  iv: string;
+  encryptionVersion: ItemEncryptionVersion;
+}
+
+interface ItemEnvelopeV2 {
+  v: 2;
+  type: string;
+  data: unknown;
+}
+
+async function deriveItemKeyV2(vaultKey: Uint8Array, itemId: string): Promise<Uint8Array> {
+  return hkdfSha256(vaultKey, textEncoder.encode(itemId), "toasty item key v2", 32);
+}
+
+function itemAadV2(itemId: string): Uint8Array {
+  return textEncoder.encode(`toasty:item:v2:${itemId}`);
 }
 
 export async function encryptItem(
   vaultKey: Uint8Array,
   itemId: string,
   payload: unknown,
-): Promise<{ ciphertext: string; iv: string }> {
+  options: ItemEncryptOptions = {},
+): Promise<EncryptedItem> {
+  const version = options.version ?? ITEM_ENCRYPTION_VERSION;
   const iv = randomBytes(GCM_IV_BYTES);
+  if (version === 2) {
+    const type = options.type ?? "";
+    const itemKey = await deriveItemKeyV2(vaultKey, itemId);
+    try {
+      const envelope: ItemEnvelopeV2 = { v: 2, type, data: payload };
+      const plaintext = textEncoder.encode(JSON.stringify(envelope));
+      const ciphertext = await aesGcmEncrypt(itemKey, iv, plaintext, itemAadV2(itemId));
+      return {
+        ciphertext: toBase64Url(ciphertext),
+        iv: toBase64Url(iv),
+        encryptionVersion: 2,
+      };
+    } finally {
+      wipe(itemKey);
+    }
+  }
   const plaintext = textEncoder.encode(JSON.stringify(payload));
   const ciphertext = await aesGcmEncrypt(vaultKey, iv, plaintext, textEncoder.encode(itemId));
-  return { ciphertext: toBase64Url(ciphertext), iv: toBase64Url(iv) };
+  return { ciphertext: toBase64Url(ciphertext), iv: toBase64Url(iv), encryptionVersion: 1 };
 }
 
 export async function decryptItem<T = ItemPayload>(
   vaultKey: Uint8Array,
   itemId: string,
-  record: { ciphertext: string; iv: string },
+  record: {
+    ciphertext: string;
+    iv: string;
+    type?: string;
+    encryptionVersion?: number;
+  },
 ): Promise<T> {
-  const plaintext = await aesGcmDecrypt(
-    vaultKey,
-    fromBase64Url(record.iv),
-    fromBase64Url(record.ciphertext),
-    textEncoder.encode(itemId),
-  );
+  const iv = fromBase64Url(record.iv);
+  const ciphertext = fromBase64Url(record.ciphertext);
+  if (record.encryptionVersion === 2) {
+    const itemKey = await deriveItemKeyV2(vaultKey, itemId);
+    try {
+      const plaintext = await aesGcmDecrypt(itemKey, iv, ciphertext, itemAadV2(itemId));
+      const envelope = JSON.parse(textDecoder.decode(plaintext)) as Partial<ItemEnvelopeV2>;
+      if (
+        envelope.v !== 2 ||
+        typeof envelope.type !== "string" ||
+        !("data" in envelope)
+      ) {
+        throw new Error("Unrecognized encrypted item envelope");
+      }
+      if (
+        record.type !== undefined &&
+        envelope.type.length > 0 &&
+        envelope.type !== record.type
+      ) {
+        throw new Error("Item type does not match its encrypted metadata");
+      }
+      return envelope.data as T;
+    } finally {
+      wipe(itemKey);
+    }
+  }
+  const plaintext = await aesGcmDecrypt(vaultKey, iv, ciphertext, textEncoder.encode(itemId));
   return JSON.parse(textDecoder.decode(plaintext)) as T;
 }
 
@@ -534,7 +607,7 @@ export function passwordEntropyBits(password: string): number {
 
 export interface BackupFile {
   format: "toasty-backup";
-  version: 1;
+  version: 1 | 2;
   kdf: { salt: string; iterations: number; hash: "SHA-512" };
   createdAt: string;
   items: ItemRecord[];
@@ -547,21 +620,32 @@ export async function createBackup(
 ): Promise<BackupFile> {
   const saltBytes = randomBytes(KDF_SALT_BYTES);
   const backupKey = await pbkdf2Sha512(exportPassword, saltBytes, KDF_ITERATIONS, 32);
-  const items: ItemRecord[] = [];
-  for (const record of records) {
-    if (record.deleted) continue;
-    const payload = await decryptItem(vaultKey, record.id, record);
-    const { ciphertext, iv } = await encryptItem(backupKey, record.id, payload);
-    items.push({ ...record, ciphertext, iv });
+  try {
+    const items: ItemRecord[] = [];
+    for (const record of records) {
+      if (record.deleted) continue;
+      const payload = await decryptItem(vaultKey, record.id, record);
+      const encrypted = await encryptItem(backupKey, record.id, payload, {
+        type: record.type,
+        version: 2,
+      });
+      items.push({
+        ...record,
+        ciphertext: encrypted.ciphertext,
+        iv: encrypted.iv,
+        encryptionVersion: encrypted.encryptionVersion,
+      });
+    }
+    return {
+      format: "toasty-backup",
+      version: 2,
+      kdf: { salt: toBase64Url(saltBytes), iterations: KDF_ITERATIONS, hash: "SHA-512" },
+      createdAt: new Date().toISOString(),
+      items,
+    };
+  } finally {
+    wipe(backupKey);
   }
-  wipe(backupKey);
-  return {
-    format: "toasty-backup",
-    version: 1,
-    kdf: { salt: toBase64Url(saltBytes), iterations: KDF_ITERATIONS, hash: "SHA-512" },
-    createdAt: new Date().toISOString(),
-    items,
-  };
 }
 
 export interface RestoredItem {
@@ -572,7 +656,7 @@ export interface RestoredItem {
 }
 
 export async function openBackup(exportPassword: string, file: BackupFile): Promise<RestoredItem[]> {
-  if (file.format !== "toasty-backup" || file.version !== 1) {
+  if (file.format !== "toasty-backup" || (file.version !== 1 && file.version !== 2)) {
     throw new Error("Unrecognized backup file");
   }
   const backupKey = await pbkdf2Sha512(

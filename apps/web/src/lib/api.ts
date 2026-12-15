@@ -95,6 +95,7 @@ export interface ItemRecord {
   type: string;
   ciphertext: string;
   iv: string;
+  encryptionVersion: 1 | 2;
   deleted: boolean;
   updatedAt: string;
 }
@@ -103,6 +104,7 @@ export interface ItemUpsertBody {
   type: string;
   ciphertext: string;
   iv: string;
+  encryptionVersion: 1 | 2;
   deleted: boolean;
 }
 

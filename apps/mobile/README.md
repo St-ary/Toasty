@@ -83,7 +83,7 @@ vault syncs over the standard API ([docs/api.md](../../docs/api.md)).
 
 ## Status
 
-v1.0.5 — stable. The mobile apps are out of beta and use the same
+v1.0.6 — stable. The mobile apps are out of beta and use the same
 zero-knowledge vault and sync API as the web vault. As with any self-hosted
 service, keep encrypted backups of your instance. Feedback: GitHub issues with
 the `mobile` label.

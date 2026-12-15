@@ -71,6 +71,28 @@ test("item ciphertext is bound to its id", async () => {
   await assert.rejects(() => decryptItem(account.vaultKey, "item-2", record));
 });
 
+test("v2 item encryption binds item type and keeps v1 readable", async () => {
+  const account = await createAccount("taster@stary.lol", "pw");
+  const payload = { name: "Toasty", username: "toast" };
+  const v2 = await encryptItem(account.vaultKey, "item-1", payload, { type: "login", version: 2 });
+  assert.equal(v2.encryptionVersion, 2);
+  assert.deepEqual(
+    await decryptItem(account.vaultKey, "item-1", { ...v2, type: "login" }),
+    payload,
+  );
+  await assert.rejects(
+    () => decryptItem(account.vaultKey, "item-1", { ...v2, type: "note" }),
+    /does not match/i,
+  );
+
+  const v1 = await encryptItem(account.vaultKey, "item-2", payload, { version: 1 });
+  assert.equal(v1.encryptionVersion, 1);
+  assert.deepEqual(
+    await decryptItem(account.vaultKey, "item-2", { ...v1, type: "login" }),
+    payload,
+  );
+});
+
 test("tampered ciphertext is rejected", async () => {
   const account = await createAccount("taster@stary.lol", "pw");
   const record = await encryptItem(account.vaultKey, "item-1", { name: "a" });
@@ -113,6 +135,8 @@ test("encrypted backup round trip", async () => {
   };
 
   const backup = await createBackup("export-pw", account.vaultKey, [record]);
+  assert.equal(backup.version, 2);
+  assert.equal(backup.items[0].encryptionVersion, 2);
   const restored = await openBackup("export-pw", backup);
   assert.equal(restored.length, 1);
   assert.deepEqual(restored[0].payload, { name: "Maple", password: "x" });

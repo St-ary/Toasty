@@ -38,8 +38,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: lol.stary.toasty
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
-        MARKETING_VERSION: "1.0.5"
-        CURRENT_PROJECT_VERSION: "105"
+        MARKETING_VERSION: "1.0.6"
+        CURRENT_PROJECT_VERSION: "106"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 
   AutofillExtension:
@@ -66,8 +66,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: lol.stary.toasty.autofill
         SWIFT_VERSION: "5.0"
-        MARKETING_VERSION: "1.0.5"
-        CURRENT_PROJECT_VERSION: "105"
+        MARKETING_VERSION: "1.0.6"
+        CURRENT_PROJECT_VERSION: "106"
 
   ToastyTests:
     type: bundle.unit-test

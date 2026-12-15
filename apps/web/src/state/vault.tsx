@@ -16,6 +16,8 @@ import {
 import type { BackupFile, ItemPayload, ItemType, RestoredItem } from "@toasty/crypto";
 import { api, ApiError } from "../lib/api";
 import type { AuthResponse, ItemRecord, KdfInfo, VaultMeta } from "../lib/api";
+import { clearClipboardNow } from "../lib/clipboard";
+import { getAutoLockMinutes, onSecuritySettingsChange } from "../lib/security";
 import { clearSession, loadSession, saveSession, updateSessionVault } from "../lib/session";
 import type { StoredSession } from "../lib/session";
 import { clearCache, emptyCache, loadCache, saveCache } from "../lib/vault-cache";
@@ -24,7 +26,6 @@ import type { VaultCache } from "../lib/vault-cache";
 export type VaultStatus = "signedOut" | "needsUnlock" | "unlocked";
 export type SyncStatus = "synced" | "syncing" | "offline" | "error";
 
-const AUTO_LOCK_MS = 15 * 60 * 1000;
 const BATCH_LIMIT = 500;
 
 export interface ImportResult {
@@ -92,6 +93,7 @@ export function VaultProvider({ children }: { children: ReactNode }): JSX.Elemen
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("synced");
   const [lastSync, setLastSync] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [autoLockMinutes, setAutoLockMinutes] = useState(() => getAutoLockMinutes());
 
   const vaultKeyRef = useRef<Uint8Array | null>(null);
   const cacheRef = useRef<VaultCache | null>(null);
@@ -138,6 +140,7 @@ export function VaultProvider({ children }: { children: ReactNode }): JSX.Elemen
   const expireSession = useCallback(() => {
     api.setToken(null);
     wipeKey();
+    void clearClipboardNow();
     clearSession();
     clearCache();
     cacheRef.current = emptyCache();
@@ -199,6 +202,7 @@ export function VaultProvider({ children }: { children: ReactNode }): JSX.Elemen
             type: record.type,
             ciphertext: record.ciphertext,
             iv: record.iv,
+            encryptionVersion: record.encryptionVersion ?? 1,
             deleted: record.deleted,
           })),
         });
@@ -382,6 +386,7 @@ export function VaultProvider({ children }: { children: ReactNode }): JSX.Elemen
 
   const lock = useCallback(() => {
     wipeKey();
+    void clearClipboardNow();
     setStatus(session === null ? "signedOut" : "needsUnlock");
     setSyncStatus("synced");
   }, [session, wipeKey]);
@@ -400,12 +405,13 @@ export function VaultProvider({ children }: { children: ReactNode }): JSX.Elemen
       const vaultKey = requireKey(vaultKeyRef);
       const cache = requireCache(cacheRef);
       const id = crypto.randomUUID();
-      const { ciphertext, iv } = await encryptItem(vaultKey, id, payload);
+      const encrypted = await encryptItem(vaultKey, id, payload, { type, version: 2 });
       cache.items[id] = {
         id,
         type,
-        ciphertext,
-        iv,
+        ciphertext: encrypted.ciphertext,
+        iv: encrypted.iv,
+        encryptionVersion: encrypted.encryptionVersion,
         deleted: false,
         updatedAt: new Date().toISOString(),
       };
@@ -421,12 +427,13 @@ export function VaultProvider({ children }: { children: ReactNode }): JSX.Elemen
     async (id: string, type: ItemType | "folder", payload: ItemPayload): Promise<void> => {
       const vaultKey = requireKey(vaultKeyRef);
       const cache = requireCache(cacheRef);
-      const { ciphertext, iv } = await encryptItem(vaultKey, id, payload);
+      const encrypted = await encryptItem(vaultKey, id, payload, { type, version: 2 });
       cache.items[id] = {
         id,
         type,
-        ciphertext,
-        iv,
+        ciphertext: encrypted.ciphertext,
+        iv: encrypted.iv,
+        encryptionVersion: encrypted.encryptionVersion,
         deleted: false,
         updatedAt: new Date().toISOString(),
       };
@@ -566,12 +573,16 @@ export function VaultProvider({ children }: { children: ReactNode }): JSX.Elemen
           continue;
         }
         const id = crypto.randomUUID();
-        const { ciphertext, iv } = await encryptItem(vaultKey, id, item.payload);
+        const encrypted = await encryptItem(vaultKey, id, item.payload, {
+          type: item.type,
+          version: 2,
+        });
         cache.items[id] = {
           id,
           type: item.type,
-          ciphertext,
-          iv,
+          ciphertext: encrypted.ciphertext,
+          iv: encrypted.iv,
+          encryptionVersion: encrypted.encryptionVersion,
           deleted: false,
           updatedAt: new Date().toISOString(),
         };
@@ -604,20 +615,39 @@ export function VaultProvider({ children }: { children: ReactNode }): JSX.Elemen
   }, [commit, sync]);
 
   useEffect(() => {
+    const syncAutoLock = () => setAutoLockMinutes(getAutoLockMinutes());
+    syncAutoLock();
+    return onSecuritySettingsChange(syncAutoLock);
+  }, []);
+
+  useEffect(() => {
     if (status !== "unlocked") return;
-    let timer = window.setTimeout(lock, AUTO_LOCK_MS);
-    const reset = () => {
+    const timeoutMs = autoLockMinutes * 60_000;
+    let lastActivity = Date.now();
+    let timer = window.setTimeout(lock, timeoutMs);
+    const lockIfIdle = (): void => {
+      if (Date.now() - lastActivity >= timeoutMs) lock();
+    };
+    const reset = (): void => {
+      lastActivity = Date.now();
       window.clearTimeout(timer);
-      timer = window.setTimeout(lock, AUTO_LOCK_MS);
+      timer = window.setTimeout(lock, timeoutMs);
+    };
+    const onVisibility = (): void => {
+      if (document.visibilityState === "visible") lockIfIdle();
     };
     window.addEventListener("pointerdown", reset);
     window.addEventListener("keydown", reset);
+    window.addEventListener("touchstart", reset, { passive: true });
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("pointerdown", reset);
       window.removeEventListener("keydown", reset);
+      window.removeEventListener("touchstart", reset);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [status, lock]);
+  }, [status, lock, autoLockMinutes]);
 
   const value = useMemo<VaultContextValue>(
     () => ({

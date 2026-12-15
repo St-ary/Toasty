@@ -20,16 +20,29 @@ function isKdfInfo(value: unknown): value is KdfInfo {
   return isRecord(value) && typeof value.salt === "string" && typeof value.iterations === "number";
 }
 
-function isItemRecord(value: unknown): value is ItemRecord {
-  return (
-    isRecord(value) &&
-    typeof value.id === "string" &&
-    typeof value.type === "string" &&
-    typeof value.ciphertext === "string" &&
-    typeof value.iv === "string" &&
-    typeof value.deleted === "boolean" &&
-    typeof value.updatedAt === "string"
-  );
+function parseItemRecord(value: unknown): ItemRecord | null {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    typeof value.type !== "string" ||
+    typeof value.ciphertext !== "string" ||
+    typeof value.iv !== "string" ||
+    typeof value.deleted !== "boolean" ||
+    typeof value.updatedAt !== "string"
+  ) {
+    return null;
+  }
+  const encryptionVersion =
+    value.encryptionVersion === 2 ? 2 : 1;
+  return {
+    id: value.id,
+    type: value.type,
+    ciphertext: value.ciphertext,
+    iv: value.iv,
+    encryptionVersion,
+    deleted: value.deleted,
+    updatedAt: value.updatedAt,
+  };
 }
 
 export function emptyCache(): VaultCache {
@@ -54,7 +67,8 @@ export function loadCache(): VaultCache {
     const items: Record<string, ItemRecord> = {};
     if (isRecord(parsed.items)) {
       for (const [id, value] of Object.entries(parsed.items)) {
-        if (isItemRecord(value)) items[id] = value;
+        const record = parseItemRecord(value);
+        if (record !== null) items[id] = record;
       }
     }
 

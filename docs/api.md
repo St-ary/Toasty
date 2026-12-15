@@ -76,6 +76,7 @@ create table vault_items (
   type text not null,
   ciphertext text not null,
   iv text not null,
+  encryption_version integer not null default 1,
   deleted boolean not null default false,
   updated_at timestamptz not null default now(),
   primary key (user_id, id)
@@ -119,7 +120,7 @@ instance has zero users; `registrationOpen` is true while setup is pending or wh
 
 ### GET /api/auth/kdf?email=<email>
 No auth. Login preflight so clients can run the KDF before sending `authKey`
-(the KDF salt is not secret). `200 {"kdf": {"salt": "<b64url>", "iterations": 600000}}`.
+(the KDF salt is not secret). `200 {"kdf": {"salt": "<b64url>", "iterations": 1000000}}`.
 Unknown emails return a deterministic per-installation decoy salt (same shape and
 timing as a real one) so the endpoint cannot be used for account enumeration; the
 subsequent login attempt simply fails with `invalid_credentials`.
@@ -131,7 +132,7 @@ Body:
 {
   "email": "taster@stary.lol",
   "setupToken": "<from server logs, one-time setup only>",
-  "kdf": { "salt": "<b64url>", "iterations": 600000 },
+  "kdf": { "salt": "<b64url>", "iterations": 1000000 },
   "authKey": "<b64url>",
   "wrappedVaultKey": "v1.<iv>.<ct>",
   "recoveryWrappedVaultKey": "v1.<iv>.<ct>"
@@ -145,7 +146,7 @@ Body:
   "refreshesLeft": 3,
   "user": { "id": "<uuid>", "email": "taster@stary.lol" },
   "vault": {
-    "kdf": { "salt": "<b64url>", "iterations": 600000 },
+    "kdf": { "salt": "<b64url>", "iterations": 1000000 },
     "wrappedVaultKey": "v1.<iv>.<ct>",
     "recoveryWrappedVaultKey": "v1.<iv>.<ct>"
   }
@@ -181,12 +182,12 @@ wrapped key):
 ```json
 {
   "authKey": "<b64url>",
-  "kdf": { "salt": "<b64url>", "iterations": 600000 },
+  "kdf": { "salt": "<b64url>", "iterations": 1000000 },
   "wrappedVaultKey": "v1.<iv>.<ct>",
   "recoveryWrappedVaultKey": "v1.<iv>.<ct>"
 }
 ```
-Updates only the provided fields (`kdf.salt` and `kdf.iterations` update together).
+Updates only the provided fields (`kdf.salt` and `kdf.iterations` update together). When `authKey` is provided, every other session for the account is revoked immediately.
 `authKey`, when provided, is the NEW key material (e.g. after a master-password
 change): the request is authenticated by the session token and the server stores the
 new scrypt hash. `204`.
@@ -198,7 +199,7 @@ ordered by `updatedAt`:
 {
   "items": [
     { "id": "<uuid>", "type": "login", "ciphertext": "<b64url>", "iv": "<b64url>",
-      "deleted": false, "updatedAt": "<iso>" }
+      "encryptionVersion": 2, "deleted": false, "updatedAt": "<iso>" }
   ],
   "serverTime": "<iso>"
 }
@@ -208,13 +209,13 @@ Omit `since` to get everything. The client stores `serverTime` as the next `sinc
 ### PUT /api/vault/items/:id
 Auth required. Upsert one item. Body:
 ```json
-{ "type": "login", "ciphertext": "<b64url>", "iv": "<b64url>", "deleted": false }
+{ "type": "login", "ciphertext": "<b64url>", "iv": "<b64url>", "encryptionVersion": 2, "deleted": false }
 ```
 `:id` must be a UUID generated client-side. `200` returns the stored item (server
-`updatedAt`). Limits: `ciphertext` ≤ 64 KB, `type` ≤ 32 chars, max 10 000 items/user.
+`updatedAt`). `encryptionVersion` is optional and defaults to `1` for old clients; `2` enables per-item HKDF v2 encryption. Limits: `ciphertext` ≤ 64 KB, `type` ≤ 32 chars, max 10 000 items/user.
 
 ### POST /api/vault/items/batch
-Auth required. Body: `{ "items": [ { "id", "type", "ciphertext", "iv", "deleted" }, ... ] }`
+Auth required. Body: `{ "items": [ { "id", "type", "ciphertext", "iv", "encryptionVersion": 1|2, "deleted" }, ... ] }`
 (up to 500 per call). `200`: `{ "items": [ ...stored... ], "serverTime": "<iso>" }`.
 
 ### DELETE /api/vault/items/:id

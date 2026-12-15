@@ -1,9 +1,9 @@
 ![CI](https://github.com/St-ary/Toasty/actions/workflows/ci.yml/badge.svg)
 ![License: MIT](https://img.shields.io/badge/license-MIT-8B5E34.svg)
 ![Docker](https://img.shields.io/badge/docker-ready-C68B59.svg)
-![Version](https://img.shields.io/badge/version-1.0.5_stable-C68B59.svg)
+![Version](https://img.shields.io/badge/version-1.0.6_stable-C68B59.svg)
 
-**Toasty 1.0.5 is out of beta.** Need help or found a bug? Visit the [support page](https://toasty.stary.lol/support) or open an issue on GitHub.
+**Toasty 1.0.6 is out of beta.** Need help or found a bug? Visit the [support page](https://toasty.stary.lol/support) or open an issue on GitHub.
 
 # Toasty — self-hosted, zero-knowledge password manager
 

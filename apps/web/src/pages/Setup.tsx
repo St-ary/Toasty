@@ -45,8 +45,8 @@ export function Setup({ resolvedTheme, onToggleTheme, onRegistered }: SetupProps
       setError("Enter an email address");
       return;
     }
-    if (masterPassword.length < 8) {
-      setError("Master password must be at least 8 characters");
+    if (masterPassword.length < 12) {
+      setError("Master password must be at least 12 characters");
       return;
     }
     if (masterPassword !== confirmPassword) {
@@ -131,6 +131,7 @@ export function Setup({ resolvedTheme, onToggleTheme, onRegistered }: SetupProps
               </button>
             </div>
             <StrengthMeter password={masterPassword} showBits />
+            <span className="hint">Use at least 12 characters — a memorable passphrase works well.</span>
           </div>
           <label className="field">
             <span className="label">Confirm master password</span>

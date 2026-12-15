@@ -13,6 +13,12 @@ import {
 } from "@toasty/icons";
 import { backupFileName } from "../lib/time";
 import { parsePasswordFile } from "../lib/importers";
+import {
+  getAutoLockMinutes,
+  getClipboardClearSeconds,
+  setAutoLockMinutes,
+  setClipboardClearSeconds,
+} from "../lib/security";
 import type { ThemePreference } from "../lib/theme";
 import { useVault } from "../state/vault";
 import { useToast } from "../components/Toasts";
@@ -66,6 +72,8 @@ export function Settings({ theme, resolvedTheme, onThemeChange }: SettingsProps)
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordOk, setPasswordOk] = useState(false);
   const [showPasswords, setShowPasswords] = useState(false);
+  const [autoLockMinutes, setAutoLockMinutesState] = useState(() => getAutoLockMinutes());
+  const [clipboardSeconds, setClipboardSecondsState] = useState(() => getClipboardClearSeconds());
 
   const [exportPassword, setExportPassword] = useState("");
   const [importPassword, setImportPassword] = useState("");
@@ -78,8 +86,8 @@ export function Settings({ theme, resolvedTheme, onThemeChange }: SettingsProps)
     event.preventDefault();
     setPasswordError(null);
     setPasswordOk(false);
-    if (newPassword.length < 8) {
-      setPasswordError("New master password must be at least 8 characters");
+    if (newPassword.length < 12) {
+      setPasswordError("New master password must be at least 12 characters");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -215,8 +223,60 @@ export function Settings({ theme, resolvedTheme, onThemeChange }: SettingsProps)
       <RuleSection
         index="03"
         label="Security"
-        hint="Changing your master password re-wraps the vault key. Your items and recovery code stay the same."
+        hint="Items use AES-256-GCM with per-item HKDF subkeys and authenticated metadata. Changing your master password re-wraps the vault key and signs out other devices."
       >
+        <div className="settings-row">
+          <div>
+            <span className="label">Auto-lock</span>
+            <p className="muted small">
+              Lock the vault and wipe the decryption key after inactivity. Turning the tab back on checks the timer immediately.
+            </p>
+          </div>
+          <select
+            className="input select"
+            style={{ maxWidth: 180 }}
+            value={autoLockMinutes}
+            aria-label="Auto-lock timeout"
+            onChange={(event) => {
+              const minutes = Number(event.target.value);
+              setAutoLockMinutes(minutes);
+              setAutoLockMinutesState(minutes);
+            }}
+          >
+            {[...new Set([5, 15, 30, 60, 120, 240, autoLockMinutes])]
+              .sort((a, b) => a - b)
+              .map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {minutes < 60 ? `${minutes} minutes` : minutes === 60 ? "1 hour" : `${minutes / 60} hours`}
+                </option>
+              ))}
+          </select>
+        </div>
+        <div className="settings-row">
+          <div>
+            <span className="label">Clear clipboard</span>
+            <p className="muted small">
+              Automatically clear copied passwords, codes, and keys from the clipboard after this delay.
+            </p>
+          </div>
+          <select
+            className="input select"
+            style={{ maxWidth: 180 }}
+            value={clipboardSeconds}
+            aria-label="Clipboard clear delay"
+            onChange={(event) => {
+              const seconds = Number(event.target.value);
+              setClipboardClearSeconds(seconds);
+              setClipboardSecondsState(seconds);
+            }}
+          >
+            <option value={0}>Never</option>
+            <option value={15}>15 seconds</option>
+            <option value={30}>30 seconds</option>
+            <option value={60}>60 seconds</option>
+            <option value={120}>2 minutes</option>
+          </select>
+        </div>
         <form className="stack-form" onSubmit={submitPasswordChange}>
           {passwordError !== null ? (
             <p className="form-error" role="alert">
@@ -245,6 +305,7 @@ export function Settings({ theme, resolvedTheme, onThemeChange }: SettingsProps)
                 onChange={(event) => setNewPassword(event.target.value)}
               />
               <StrengthMeter password={newPassword} showBits />
+              <span className="hint">At least 12 characters.</span>
             </div>
             <label className="field">
               <span className="label">Confirm new master password</span>

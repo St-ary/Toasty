@@ -122,16 +122,16 @@ test("compareVersions orders releases numerically", () => {
   assert.equal(compareVersions("0.1.0", "0.2.0"), -1);
   assert.equal(compareVersions("1.0.0", "0.9.9"), 1);
   assert.equal(compareVersions("0.10.0", "0.9.0"), 1);
-  assert.equal(compareVersions("1.0.4", "1.0.5"), -1);
+  assert.equal(compareVersions("1.0.5", "1.0.6"), -1);
   assert.equal(compareVersions("0.1", "0.1.0"), 0);
   assert.equal(compareVersions("1.0.0-rc.1", "1.0.0"), -1);
   assert.equal(compareVersions("1.0.0-rc.2", "1.0.0-rc.1"), 1);
 });
 
 test("resolveImageRef keeps or overrides the repository", () => {
-  const entry = { version: "1.0.5", image: "ghcr.io/stary/toasty:1.0.5" };
-  assert.equal(resolveImageRef(entry, null), "ghcr.io/stary/toasty:1.0.5");
-  assert.equal(resolveImageRef(entry, "toasty"), "toasty:1.0.5");
+  const entry = { version: "1.0.6", image: "ghcr.io/stary/toasty:1.0.6" };
+  assert.equal(resolveImageRef(entry, null), "ghcr.io/stary/toasty:1.0.6");
+  assert.equal(resolveImageRef(entry, "toasty"), "toasty:1.0.6");
   const untagged = { version: "1.1.0", image: "ghcr.io/stary/toasty" };
   assert.equal(resolveImageRef(untagged, "toasty"), "toasty:1.1.0");
 });
